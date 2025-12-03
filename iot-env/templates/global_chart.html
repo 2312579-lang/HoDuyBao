@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Biểu đồ chung cho tất cả node đang hoạt động</title>
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 15px;
+      background-color: #f9f9f9;
+      color: #333;
+    }
+    h2 {
+      color: #2c3e50;
+    }
+    button {
+      margin: 10px 0;
+      padding: 8px 16px;
+      background-color: #3498db;
+      border: none;
+      border-radius: 4px;
+      color: white;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: #2980b9;
+    }
+    canvas {
+      background: white;
+      border: 1px solid #ddd;
+      border-radius: 4px;
+      box-shadow: 0 0 4px rgba(0,0,0,0.1);
+      max-width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <h2>Biểu đồ chung cho tất cả node đang hoạt động</h2>
+  <button onclick="window.location.href='/'">← Quay lại</button>
+
+  <canvas id="globalChart" width="800" height="400"></canvas>
+
+  <script>
+    const broker = "test.mosquitto.org";
+    const wsPort = 8081;
+    const topic = 'iotdemo/nodes/+/data';
+    const maxPoints = 50;
+    const colors = ['red', 'blue', 'green', 'orange', 'purple', 'cyan', 'magenta', 'lime', 'yellow', 'pink'];
+
+    const ctx = document.getElementById('globalChart').getContext('2d');
+    const config = {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: []
+      },
+      options: {
+        responsive: true,
+        interaction: { mode: 'index', intersect: false },
+        stacked: false,
+        scales: {
+          y: { type: 'linear', position: 'left', title: { display: true, text: 'Temperature (°C)' } },
+          y1: { type: 'linear', position: 'right', title: { display: true, text: 'Humidity (%)' }, grid: { drawOnChartArea: false } }
+        }
+      }
+    };
+
+    const chart = new Chart(ctx, config);
+    const nodesData = {};
+
+    const mqttClient = mqtt.connect(`wss://${broker}:${wsPort}/mqtt`);
+
+    mqttClient.on('connect', () => {
+      mqttClient.subscribe(topic);
+    });
+
+    mqttClient.on('message', (topic, message) => {
+      try {
+        const nodeId = topic.split('/')[2];
+        const payload = JSON.parse(message.toString());
+        const timestamp = payload.timestamp ? new Date(payload.timestamp * 1000) : new Date();
+        const timeLabel = timestamp.toLocaleTimeString();
+
+        if (!(nodeId in nodesData)) {
+          nodesData[nodeId] = { tempData: [], humiData: [] };
+          const nodeIndex = Object.keys(nodesData).length - 1; 
+          // Gán màu Nhiệt độ (Temp)
+          const tempColor = colors[(nodeIndex * 2) % colors.length]; // e.g., 0 -> 'red'
+          // Gán màu Độ ẩm (Humi)
+          const humiColor = colors[(nodeIndex * 2 + 1) % colors.length]; // e.g., 1 -> 'blue'
+          // Node tiếp theo sẽ là 'green' và 'orange'
+          
+          config.data.datasets.push({
+            label: `Node ${nodeId} Temperature`,
+            data: [],
+            borderColor: tempColor, 
+            fill: false,
+            yAxisID: 'y',
+          });
+          config.data.datasets.push({
+            label: `Node ${nodeId} Humidity`,
+            data: [],
+            borderColor: humiColor, 
+            fill: false,
+            yAxisID: 'y1',
+          });
+        }
+
+        if (config.data.labels.length === 0 || config.data.labels[config.data.labels.length - 1] !== timeLabel) {
+          config.data.labels.push(timeLabel);
+          if (config.data.labels.length > maxPoints) config.data.labels.shift();
+        }
+
+        const nodeIndex = Object.keys(nodesData).indexOf(nodeId);
+        if (nodeIndex !== -1) {
+          nodesData[nodeId].tempData.push(payload.temp);
+          nodesData[nodeId].humiData.push(payload.humi);
+          if (nodesData[nodeId].tempData.length > maxPoints) nodesData[nodeId].tempData.shift();
+          if (nodesData[nodeId].humiData.length > maxPoints) nodesData[nodeId].humiData.shift();
+
+          config.data.datasets[nodeIndex * 2].data = nodesData[nodeId].tempData;
+          config.data.datasets[nodeIndex * 2 + 1].data = nodesData[nodeId].humiData;
+        }
+        chart.update();
+        // Gửi dữ liệu lên backend để log  
+        fetch('/api/log_mqtt_data', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topic, payload })
+        });
+      } catch (e) {
+        // Có thể để im lặng hoặc console.error nếu muốn debug
+      }
+    });
+  </script>
+</body>
+</html>

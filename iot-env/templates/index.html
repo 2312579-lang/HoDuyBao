@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <title>IoT Môi Trường - Đà Lạt</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.5/socket.io.js"></script>
+  </head>
+  <body>
+    <h1 id="tieude">IoT Giám Sát Môi Trường - Đà Lạt</h1>
+    <div class="controls">
+      <button id="addNode">Thêm Node</button>
+      <button id="globalChart">Biểu đồ chung</button>
+      <span id="coordsDisplay">Tọa độ node: (x, y)</span>
+    </div>
+
+    <div id="mapContainer">
+      <img id="map" src="/static/dalat_map.png" alt="Bản đồ Đà Lạt">
+      <div id="nodes"></div>
+    </div>
+
+    <script>
+      let nodes = {};
+      
+      // === THÊM MỚI: Kết nối SocketIO ===
+      const socket = io();
+
+      socket.on('connect', () => {
+        console.log('Connected to SocketIO server');
+      });
+
+      // Lắng nghe thông báo node tắt
+      socket.on('node_status_changed', (data) => {
+        if (data.status === 'off') {
+          // Hiển thị thông báo
+          alert(data.message);
+        }
+        // Cập nhật lại node trong state (nếu cần)
+        if (nodes[data.id]) {
+            nodes[data.id].status = data.status;
+            renderNodes();
+        }
+      });
+      // ===================================
+
+      // Tải node ban đầu
+      fetch('/api/nodes')
+        .then(res => res.json())
+        .then(data => {
+          nodes = data;
+          renderNodes();
+        });
+
+      document.getElementById('addNode').addEventListener('click', () => {
+        fetch('/api/nodes', { method: 'POST' })
+          .then(res => res.json())
+          .then(node => {
+            nodes[node.id] = node;
+            renderNodes();
+          });
+      });
+
+      document.getElementById('globalChart').addEventListener('click', () => {
+        window.open('/chart/global', '_blank');
+      });
+
+      function renderNodes() {
+        const container = document.getElementById('nodes');
+        container.innerHTML = '';
+        for (const id in nodes) {
+          const node = nodes[id];
+          const el = document.createElement('div');
+          el.className = 'node';
+          el.id = 'node-' + id;
+          el.style.left = node.x + 'px';
+          el.style.top = node.y + 'px';
+          el.style.backgroundColor = node.status === 'on' ? 'green' : 'red';
+          
+          // === THÊM MỚI: Hiển thị tọa độ trên node ===
+          const coordsText = document.createElement('span');
+          coordsText.className = 'node-coords';
+          // Làm tròn tọa độ để hiển thị đẹp hơn
+          coordsText.textContent = `(${Math.round(node.x)}, ${Math.round(node.y)})`;
+          el.appendChild(coordsText);
+          // =========================================
+
+          const toggleBtn = document.createElement('button');
+          toggleBtn.textContent = node.status === 'on' ? 'OFF' : 'ON';
+          toggleBtn.onclick = (e) => {
+            e.stopPropagation();
+            toggleNode(id);
+          };
+
+          const deleteBtn = document.createElement('button');
+          deleteBtn.textContent = '🗑️';
+          deleteBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (confirm('Xoá node này?')) {
+              deleteNode(id);
+            }
+          };
+
+          el.appendChild(toggleBtn);
+          el.appendChild(deleteBtn);
+
+          if (node.status === 'on') {
+            const viewChartBtn = document.createElement('button');
+            viewChartBtn.textContent = '📈';
+            viewChartBtn.title = 'Xem biểu đồ';
+            viewChartBtn.onclick = (e) => {
+              e.stopPropagation();
+              window.open(`/chart/${id}`, '_blank');
+            };
+            el.appendChild(viewChartBtn);
+          }
+
+          // Kéo thả
+          el.draggable = true;
+          el.ondragstart = (e) => {
+            e.dataTransfer.setData('nodeId', id);
+          };
+
+          container.appendChild(el);
+        }
+      }
+
+      function toggleNode(id) {
+        fetch(`/api/nodes/${id}/toggle`, { method: 'POST' })
+          .then(res => res.json())
+          .then(node => {
+            nodes[id] = node;
+            renderNodes();
+            // Không cần alert ở đây nữa vì SocketIO sẽ xử lý
+          });
+      }
+
+      function deleteNode(id) {
+        fetch(`/api/nodes/${id}`, { method: 'DELETE' })
+          .then(res => res.json())
+          .then(() => {
+            delete nodes[id];
+            renderNodes();
+          });
+      }
+
+      // Xử lý thả node
+      // SỬA ĐỔI: Cập nhật tọa độ chuột khi kéo
+      document.getElementById('map').ondragover = (e) => {
+        e.preventDefault();
+        const rect = document.getElementById('map').getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+        // Cập nhật text hiển thị tọa độ
+        document.getElementById('coordsDisplay').textContent = `Tọa độ node: (${Math.round(x)}, ${Math.round(y)})`;
+      };
+
+      // THÊM MỚI: Reset text khi chuột rời khỏi map
+      document.getElementById('map').ondragleave = (e) => {
+        document.getElementById('coordsDisplay').textContent = 'Tọa độ node: (x, y)';
+      };
+
+      // SỬA ĐỔI: Cập nhật vị trí và reset text tọa độ
+      document.getElementById('map').ondrop = (e) => {
+        e.preventDefault();
+        const id = e.dataTransfer.getData('nodeId');
+        const rect = document.getElementById('map').getBoundingClientRect();
+        const x = e.clientX - rect.left;
+        const y = e.clientY - rect.top;
+
+        // Reset text hiển thị
+        document.getElementById('coordsDisplay').textContent = 'Tọa độ node: (x, y)';
+
+        fetch(`/api/nodes/${id}/position`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ x, y })
+        })
+        .then(res => res.json())
+        .then(node => {
+          nodes[id] = node;
+          renderNodes();
+        });
+      };
+    </script>
+  </body>
+</html>

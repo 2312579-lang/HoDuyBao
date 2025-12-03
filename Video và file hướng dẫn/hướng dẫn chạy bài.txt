@@ -1,0 +1,16 @@
+B1: Tải python bản 3.14.0 trên python.org
+B2: Giải nén file -> mở visual studio code vào mục file chọn open folder -> Chọn thư mục iot-env
+B3: Vào view chọn terminal: 
+ Vì Terminal ban đầu được mặc định là Powershell. Nhóm em dùng cmd
+ * Trước tiên, cài thư viện thuvien.txt như sau:
+    Bấm vào mục có dấu cộng, trỏ chuột vào split Terminal with profile -> chọn command prompt
+    Sau đó nhập "pip install -r thuvien.txt" để cài các thư viện được gộp chung một file
+ * Tiếp theo, chạy bài
+    Đối với command prompt: chỉ nhập app.py để chạy bài
+B4: Vào trình duyệt nhập http://127.0.0.1:5000. Thì sẽ ra phần bài làm của nhóm
+
+Về chức năng bao gồm: tạo node, xóa node, xem biểu đồ cho từng node và biểu đồ chung. Có thể xem được tọa độ của node.
+
+* Đôi lúc bài nhóm sẽ không chạy được vì Timed out. Vì lý do nhóm em dùng broker mqtt miễn phí là mọi người trên thế giới
+có thể dùng server này để thử nghiệm nên. Nếu giả sử có bị vấn đề Timed out là do quá đông người dùng dẫn đến 
+server bị quá tải hoặc do tốc độ mạng không ổn định => Timed out
